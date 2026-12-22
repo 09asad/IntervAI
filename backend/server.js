@@ -4,6 +4,7 @@ const express = require('express');
 const cors = require('cors');
 const http = require('http');
 const { Server } = require('socket.io');
+const cookieParser = require('cookie-parser');
 
 // Configuration
 const connectDB = require('./config/database');
@@ -27,16 +28,20 @@ const CLIENT_URL = process.env.CLIENT_URL || 'http://localhost:5173';
 
 // Middlewares
 app.use(cors({
-  origin: CLIENT_URL
+  origin: CLIENT_URL,
+  credentials: true
 }));
 
 app.use(express.json());
+app.use(cookieParser());
+
 
 // Socket.IO configuration
 const io = new Server(server, {
   cors: {
     origin: CLIENT_URL,
-    methods: ['GET', 'POST']
+    methods: ['GET', 'POST'],
+    credentials: true
   }
 });
 

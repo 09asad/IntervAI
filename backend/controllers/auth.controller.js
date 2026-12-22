@@ -1,8 +1,27 @@
 const User = require('../models/User');
+const bcrypt = require('bcrypt');
+const { generateToken } = require('../utils/jwt');
 
+// Signup
 const signup = async (req, res) => {
   try {
     const { firstName, lastName, email, password } = req.body;
+
+    if (!firstName || !lastName || !email || !password) {
+      return res.status(400).json({
+        message: 'All fields are required'
+      });
+    }
+
+    if (
+      typeof password !== 'string' ||
+      password.length < 8 ||
+      Buffer.byteLength(password, 'utf8') > 72
+    ) {
+      return res.status(400).json({
+        message: 'Password must be at least 8 characters and at most 72 bytes'
+      });
+    }
 
     const existingUser = await User.findOne({ email });
 
@@ -12,11 +31,14 @@ const signup = async (req, res) => {
       });
     }
 
+    // Hash password
+    const hashedPassword = await bcrypt.hash(password, 12);
+
     const user = new User({
       firstName,
       lastName,
       email,
-      password
+      password: hashedPassword
     });
 
     await user.save();
@@ -27,18 +49,27 @@ const signup = async (req, res) => {
     });
 
   } catch (error) {
+    console.error('Signup error:', error);
+
     res.status(500).json({
-      message: 'Server error',
-      error: error.message
+      message: 'Internal server error'
     });
   }
 };
 
+// Login
 const login = async (req, res) => {
   try {
     const { email, password } = req.body;
 
-    const user = await User.findOne({ email, password });
+    if (typeof email !== 'string' || typeof password !== 'string' ||
+        !email || !password || Buffer.byteLength(password, 'utf8') > 72) {
+      return res.status(400).json({
+        message: 'Valid email and password are required'
+      });
+    }
+
+    const user = await User.findOne({ email });
 
     if (!user) {
       return res.status(401).json({
@@ -46,7 +77,30 @@ const login = async (req, res) => {
       });
     }
 
-    res.json({
+    // Verify password
+    const isPasswordValid = await bcrypt.compare(
+      password,
+      user.password
+    );
+
+    if (!isPasswordValid) {
+      return res.status(401).json({
+        message: 'Invalid credentials'
+      });
+    }
+
+    // Generate JWT
+    const token = generateToken(user._id);
+
+    // Store JWT in HTTP-only cookie
+    res.cookie('token', token, {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === 'production',
+      sameSite: 'lax',
+      maxAge: 7 * 24 * 60 * 60 * 1000
+    });
+
+    res.status(200).json({
       message: 'Login successful',
       user: {
         id: user._id,
@@ -57,9 +111,10 @@ const login = async (req, res) => {
     });
 
   } catch (error) {
+    console.error('Login error:', error);
+
     res.status(500).json({
-      message: 'Server error',
-      error: error.message
+      message: 'Internal server error'
     });
   }
 };
