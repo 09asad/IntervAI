@@ -1,12 +1,10 @@
 const jwt = require('jsonwebtoken');
-const cookie = require('cookie');
+const { parseCookie } = require('cookie');
 const User = require('../models/User');
 
 const authenticateSocket = async (socket, next) => {
   try {
-    const cookies = cookie.parse(
-      socket.handshake.headers.cookie || ''
-    );
+    const cookies = parseCookie(socket.handshake.headers.cookie || '');
 
     const token = cookies.token;
 
@@ -33,8 +31,9 @@ const authenticateSocket = async (socket, next) => {
     next();
 
   } catch (error) {
-    next(new Error('Authentication failed'));
-  }
+        console.error('Socket authentication error:', error.message);
+        return next(new Error('Authentication failed'));
+    }
 };
 
 module.exports = authenticateSocket;

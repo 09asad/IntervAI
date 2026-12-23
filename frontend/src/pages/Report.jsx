@@ -1,613 +1,481 @@
 import { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import axios from 'axios';
+import API from '../utils/api';
+
+const cardClass = 'rounded-xl bg-white p-6 shadow-sm';
+const titleClass = 'mb-5 text-xl font-bold text-gray-800';
 
 function Report() {
   const { interviewId } = useParams();
   const navigate = useNavigate();
+
   const [report, setReport] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
+  const [error, setError] = useState('');
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
-    generateReport();
-  }, [interviewId]);
+    const controller = new AbortController();
 
-  const generateReport = async () => {
-    try {
-      setLoading(true);
-      const response = await axios.post(`http://localhost:5000/api/interview/report/${interviewId}`);
-      setReport(response.data.report);
-      setLoading(false);
-    } catch (error) {
-      console.error('Error generating report:', error);
-      setError('Failed to generate report. Please try again.');
-      setLoading(false);
-    }
-  };
+    const generateReport = async () => {
+      try {
+        setLoading(true);
+        setError('');
+        setReport(null);
+
+        const response = await API.post(
+          `/interview/report/${interviewId}`,
+          {},
+          { signal: controller.signal }
+        );
+
+        setReport(response.data.report);
+
+      } catch (error) {
+        if (error.code === 'ERR_CANCELED') return;
+
+        console.error('Report generation error:', error);
+
+        setError(
+          error.response?.data?.message ||
+          'Failed to generate report. Please try again.'
+        );
+
+      } finally {
+        if (!controller.signal.aborted) {
+          setLoading(false);
+        }
+      }
+    };
+
+    generateReport();
+
+    return () => controller.abort();
+
+  }, [interviewId, attempt]);
 
   const getScoreColor = (score) => {
-    if (score >= 80) return '#4CAF50';
-    if (score >= 60) return '#FFA726';
-    return '#f44336';
+    if (score >= 80) return '#16a34a';
+    if (score >= 60) return '#f59e0b';
+
+    return '#ef4444';
   };
 
-  const getPerformanceColor = (level) => {
+  const getPerformanceClass = (level) => {
     const colors = {
-      'Excellent': '#4CAF50',
-      'Good': '#66BB6A',
-      'Average': '#FFA726',
-      'Needs Improvement': '#f44336'
+      Excellent: 'bg-green-100 text-green-700',
+      Good: 'bg-emerald-100 text-emerald-700',
+      Average: 'bg-amber-100 text-amber-700',
+      'Needs Improvement': 'bg-red-100 text-red-700'
     };
-    return colors[level] || '#999';
+
+    return colors[level] || 'bg-gray-100 text-gray-700';
   };
 
+  const normalizeScore = (score) => {
+    const value = Number(score);
+
+    if (!Number.isFinite(value)) return 0;
+
+    return Math.min(100, Math.max(0, value));
+  };
+
+  // Loading state
   if (loading) {
     return (
-      <div style={styles.loadingContainer}>
-        <div style={styles.spinner}></div>
-        <h2 style={styles.loadingText}>Generating your report...</h2>
-        <p style={styles.loadingSubtext}>AI is analyzing your interview performance</p>
+      <div className="flex min-h-screen flex-col items-center justify-center bg-gray-100 p-5 text-center">
+
+        <div className="mb-6 h-16 w-16 animate-spin rounded-full border-[6px] border-gray-200 border-t-blue-600" />
+
+        <h2 className="text-2xl font-bold text-gray-800">
+          Generating your report...
+        </h2>
+
+        <p className="mt-2 text-gray-500">
+          AI is analyzing your interview performance
+        </p>
+
       </div>
     );
   }
 
-  if (error) {
+  // Error state
+  if (error || !report) {
     return (
-      <div style={styles.errorContainer}>
-        <h2>Error</h2>
-        <p>{error}</p>
-        <button style={styles.backButton} onClick={() => navigate('/history')}>
-          Back to History
-        </button>
+      <div className="flex min-h-screen flex-col items-center justify-center bg-gray-100 p-5 text-center">
+
+        <h2 className="mb-3 text-2xl font-bold text-gray-800">
+          {error ? 'Report Generation Failed' : 'No Report Available'}
+        </h2>
+
+        <p className="mb-6 text-gray-600">
+          {error || 'Unable to find your interview report'}
+        </p>
+
+        <div className="flex flex-wrap justify-center gap-3">
+
+          <button
+            onClick={() => setAttempt(prev => prev + 1)}
+            className="cursor-pointer rounded-lg bg-blue-600 px-6 py-3 font-semibold text-white hover:bg-blue-700"
+          >
+            Try Again
+          </button>
+
+          <button
+            onClick={() => navigate('/history')}
+            className="cursor-pointer rounded-lg bg-gray-200 px-6 py-3 font-semibold text-gray-700 hover:bg-gray-300"
+          >
+            Back to History
+          </button>
+
+        </div>
       </div>
     );
   }
 
-  if (!report) {
-    return (
-      <div style={styles.errorContainer}>
-        <h2>No Report Available</h2>
-        <button style={styles.backButton} onClick={() => navigate('/history')}>
-          Back to History
-        </button>
-      </div>
-    );
-  }
+  const overallScore = normalizeScore(report.overallScore);
+
+  const circumference = 2 * Math.PI * 80;
+
+  const interviewDetails = [
+    ['Position', report.position],
+    ['Experience', report.experience],
+    ['Difficulty', report.difficulty],
+    ['Date', new Date(report.interviewDate).toLocaleDateString('en-IN')]
+  ];
+
+  const scores = [
+    ['Technical Skills', report.technicalScore],
+    ['Communication', report.communicationScore],
+    ['Confidence', report.confidenceScore],
+    ['Problem Solving', report.problemSolvingScore]
+  ];
+
+  const statistics = [
+    ['Questions Asked', report.questionsAsked],
+    ['Answers Given', report.answersGiven],
+    ['Avg Response Length', report.averageResponseLength],
+    ['Duration', report.interviewDuration]
+  ];
 
   return (
-    <div style={styles.container}>
-      <div style={styles.header}>
-        <h1>📊 Interview Performance Report</h1>
-        <button style={styles.headerButton} onClick={() => navigate('/history')}>
+    <div className="min-h-screen bg-gray-100 p-4 md:p-8 print:bg-white print:p-0">
+
+      {/* Header */}
+      <header className="mb-8 flex flex-wrap items-center justify-between gap-4 rounded-xl bg-blue-600 px-6 py-5 text-white print:bg-white print:text-black">
+
+        <h1 className="text-xl font-bold md:text-2xl">
+          📊 Interview Performance Report
+        </h1>
+
+        <button
+          onClick={() => navigate('/history')}
+          className="cursor-pointer rounded-lg bg-white px-4 py-2 font-semibold text-blue-600 hover:bg-blue-50 print:hidden"
+        >
           ← Back to History
         </button>
-      </div>
 
-      <div style={styles.content}>
-        {/* Interview Info Card */}
-        <div style={styles.infoCard}>
-          <h2 style={styles.cardTitle}>Interview Details</h2>
-          <div style={styles.infoGrid}>
-            <div style={styles.infoItem}>
-              <span style={styles.infoLabel}>Position:</span>
-              <span style={styles.infoValue}>{report.position}</span>
-            </div>
-            <div style={styles.infoItem}>
-              <span style={styles.infoLabel}>Experience:</span>
-              <span style={styles.infoValue}>{report.experience}</span>
-            </div>
-            <div style={styles.infoItem}>
-              <span style={styles.infoLabel}>Difficulty:</span>
-              <span style={styles.infoValue}>{report.difficulty}</span>
-            </div>
-            <div style={styles.infoItem}>
-              <span style={styles.infoLabel}>Date:</span>
-              <span style={styles.infoValue}>
-                {new Date(report.interviewDate).toLocaleDateString()}
-              </span>
-            </div>
-          </div>
-        </div>
+      </header>
 
-        {/* Overall Score Card */}
-        <div style={styles.scoreCard}>
-          <h2 style={styles.cardTitle}>Overall Performance</h2>
-          <div style={styles.overallScoreContainer}>
-            <div style={styles.scoreCircle}>
-              <svg width="200" height="200" style={styles.svg}>
-                <circle
-                  cx="100"
-                  cy="100"
-                  r="80"
-                  fill="none"
-                  stroke="#e0e0e0"
-                  strokeWidth="20"
-                />
-                <circle
-                  cx="100"
-                  cy="100"
-                  r="80"
-                  fill="none"
-                  stroke={getScoreColor(report.overallScore)}
-                  strokeWidth="20"
-                  strokeDasharray={`${(report.overallScore / 100) * 502.4} 502.4`}
-                  strokeLinecap="round"
-                  transform="rotate(-90 100 100)"
-                />
-              </svg>
-              <div style={styles.scoreText}>
-                <div style={styles.scoreNumber}>{report.overallScore}</div>
-                <div style={styles.scoreLabel}>/ 100</div>
-              </div>
-            </div>
-            <div style={styles.performanceBadge}>
-              <div 
-                style={{
-                  ...styles.performanceLevel,
-                  backgroundColor: getPerformanceColor(report.performanceLevel)
-                }}
-              >
-                {report.performanceLevel}
-              </div>
-            </div>
-          </div>
-        </div>
+      <main className="mx-auto max-w-6xl space-y-6">
 
-        {/* Scores Breakdown */}
-        <div style={styles.card}>
-          <h2 style={styles.cardTitle}>Score Breakdown</h2>
-          <div style={styles.scoresGrid}>
-            {[
-              { label: 'Technical Skills', score: report.technicalScore },
-              { label: 'Communication', score: report.communicationScore },
-              { label: 'Confidence', score: report.confidenceScore },
-              { label: 'Problem Solving', score: report.problemSolvingScore }
-            ].map((item, index) => (
-              <div key={index} style={styles.scoreItem}>
-                <div style={styles.scoreItemHeader}>
-                  <span style={styles.scoreItemLabel}>{item.label}</span>
-                  <span 
-                    style={{
-                      ...styles.scoreItemValue,
-                      color: getScoreColor(item.score)
-                    }}
-                  >
-                    {item.score}%
-                  </span>
-                </div>
-                <div style={styles.progressBar}>
-                  <div 
-                    style={{
-                      ...styles.progressFill,
-                      width: `${item.score}%`,
-                      backgroundColor: getScoreColor(item.score)
-                    }}
-                  />
-                </div>
+        {/* Interview Details */}
+        <section className={cardClass}>
+
+          <h2 className={titleClass}>
+            Interview Details
+          </h2>
+
+          <div className="grid grid-cols-2 gap-5 md:grid-cols-4">
+
+            {interviewDetails.map(([label, value]) => (
+              <div key={label}>
+
+                <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-gray-500">
+                  {label}
+                </p>
+
+                <p className="font-medium text-gray-800">
+                  {value}
+                </p>
+
               </div>
             ))}
+
           </div>
-        </div>
+        </section>
+
+        {/* Overall Performance */}
+        <section className={`${cardClass} text-center`}>
+
+          <h2 className={titleClass}>
+            Overall Performance
+          </h2>
+
+          <div className="relative mx-auto h-52 w-52">
+
+            <svg
+              viewBox="0 0 200 200"
+              className="h-full w-full"
+            >
+
+              <circle
+                cx="100"
+                cy="100"
+                r="80"
+                fill="none"
+                stroke="#e5e7eb"
+                strokeWidth="16"
+              />
+
+              <circle
+                cx="100"
+                cy="100"
+                r="80"
+                fill="none"
+                stroke={getScoreColor(overallScore)}
+                strokeWidth="16"
+                strokeDasharray={circumference}
+                strokeDashoffset={
+                  circumference * (1 - overallScore / 100)
+                }
+                strokeLinecap="round"
+                transform="rotate(-90 100 100)"
+              />
+
+            </svg>
+
+            <div className="absolute inset-0 flex flex-col items-center justify-center">
+
+              <span className="text-5xl font-bold text-gray-800">
+                {report.overallScore ?? 'N/A'}
+              </span>
+
+              <span className="mt-1 text-gray-500">
+                / 100
+              </span>
+
+            </div>
+          </div>
+
+          <div
+            className={`mt-5 inline-block rounded-full px-6 py-2 font-bold ${getPerformanceClass(
+              report.performanceLevel
+            )}`}
+          >
+            {report.performanceLevel}
+          </div>
+
+        </section>
+
+        {/* Score Breakdown */}
+        <section className={cardClass}>
+
+          <h2 className={titleClass}>
+            Score Breakdown
+          </h2>
+
+          <div className="space-y-6">
+
+            {scores.map(([label, score]) => (
+              <div key={label}>
+
+                <div className="mb-2 flex justify-between">
+
+                  <span className="font-semibold text-gray-700">
+                    {label}
+                  </span>
+
+                  <span
+                    className="font-bold"
+                    style={{
+                      color: getScoreColor(normalizeScore(score))
+                    }}
+                  >
+                    {score == null ? 'N/A' : `${score}%`}
+                  </span>
+
+                </div>
+
+                <div className="h-3 overflow-hidden rounded-full bg-gray-200">
+
+                  <div
+                    className="h-full rounded-full transition-all duration-500"
+                    style={{
+                      width: `${normalizeScore(score)}%`,
+                      backgroundColor: getScoreColor(
+                        normalizeScore(score)
+                      )
+                    }}
+                  />
+
+                </div>
+
+              </div>
+            ))}
+
+          </div>
+        </section>
 
         {/* Strengths and Weaknesses */}
-        <div style={styles.twoColumnGrid}>
-          <div style={styles.card}>
-            <h2 style={styles.cardTitle}>💪 Strengths</h2>
-            <ul style={styles.list}>
-              {report.strengths.map((strength, index) => (
-                <li key={index} style={styles.listItem}>
-                  <span style={styles.checkmark}>✓</span>
-                  {strength}
-                </li>
-              ))}
-            </ul>
-          </div>
+        <div className="grid gap-6 md:grid-cols-2">
 
-          <div style={styles.card}>
-            <h2 style={styles.cardTitle}>📈 Areas for Improvement</h2>
-            <ul style={styles.list}>
-              {report.weaknesses.map((weakness, index) => (
-                <li key={index} style={styles.listItem}>
-                  <span style={styles.bullet}>•</span>
-                  {weakness}
+          <section className={cardClass}>
+
+            <h2 className={titleClass}>
+              💪 Strengths
+            </h2>
+
+            <ul className="divide-y divide-gray-100">
+
+              {(Array.isArray(report.strengths)
+                ? report.strengths
+                : []
+              ).map((strength, index) => (
+                <li
+                  key={index}
+                  className="flex gap-3 py-3 text-sm leading-relaxed text-gray-700"
+                >
+
+                  <span className="font-bold text-green-600">
+                    ✓
+                  </span>
+
+                  {strength}
+
                 </li>
               ))}
+
             </ul>
-          </div>
+          </section>
+
+          <section className={cardClass}>
+
+            <h2 className={titleClass}>
+              📈 Areas for Improvement
+            </h2>
+
+            <ul className="divide-y divide-gray-100">
+
+              {(Array.isArray(report.weaknesses)
+                ? report.weaknesses
+                : []
+              ).map((weakness, index) => (
+                <li
+                  key={index}
+                  className="flex gap-3 py-3 text-sm leading-relaxed text-gray-700"
+                >
+
+                  <span className="font-bold text-amber-500">
+                    •
+                  </span>
+
+                  {weakness}
+
+                </li>
+              ))}
+
+            </ul>
+          </section>
+
         </div>
 
         {/* Detailed Feedback */}
-        <div style={styles.card}>
-          <h2 style={styles.cardTitle}>📝 Detailed Feedback</h2>
-          <p style={styles.feedback}>{report.detailedFeedback}</p>
-        </div>
+        <section className={cardClass}>
+
+          <h2 className={titleClass}>
+            📝 Detailed Feedback
+          </h2>
+
+          <p className="whitespace-pre-wrap leading-relaxed text-gray-600">
+            {report.detailedFeedback}
+          </p>
+
+        </section>
 
         {/* Recommendations */}
-        <div style={styles.card}>
-          <h2 style={styles.cardTitle}>🎯 Recommendations</h2>
-          <div style={styles.recommendationsList}>
-            {report.recommendations.map((recommendation, index) => (
-              <div key={index} style={styles.recommendationItem}>
-                <div style={styles.recommendationNumber}>{index + 1}</div>
-                <div style={styles.recommendationText}>{recommendation}</div>
+        <section className={cardClass}>
+
+          <h2 className={titleClass}>
+            🎯 Recommendations
+          </h2>
+
+          <div className="space-y-3">
+
+            {(Array.isArray(report.recommendations)
+              ? report.recommendations
+              : []
+            ).map((recommendation, index) => (
+              <div
+                key={index}
+                className="flex items-start gap-4 rounded-lg bg-slate-50 p-4"
+              >
+
+                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-blue-600 font-bold text-white">
+                  {index + 1}
+                </span>
+
+                <p className="text-sm leading-relaxed text-gray-700">
+                  {recommendation}
+                </p>
+
               </div>
             ))}
+
           </div>
-        </div>
+        </section>
 
         {/* Interview Statistics */}
-        <div style={styles.card}>
-          <h2 style={styles.cardTitle}>📊 Interview Statistics</h2>
-          <div style={styles.statsGrid}>
-            <div style={styles.statBox}>
-              <div style={styles.statValue}>{report.questionsAsked}</div>
-              <div style={styles.statLabel}>Questions Asked</div>
-            </div>
-            <div style={styles.statBox}>
-              <div style={styles.statValue}>{report.answersGiven}</div>
-              <div style={styles.statLabel}>Answers Given</div>
-            </div>
-            <div style={styles.statBox}>
-              <div style={styles.statValue}>{report.averageResponseLength}</div>
-              <div style={styles.statLabel}>Avg Response Length</div>
-            </div>
-            <div style={styles.statBox}>
-              <div style={styles.statValue}>{report.interviewDuration}</div>
-              <div style={styles.statLabel}>Duration</div>
-            </div>
+        <section className={cardClass}>
+
+          <h2 className={titleClass}>
+            📊 Interview Statistics
+          </h2>
+
+          <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
+
+            {statistics.map(([label, value]) => (
+              <div
+                key={label}
+                className="rounded-lg bg-slate-50 p-5 text-center"
+              >
+
+                <p className="wrap-break-word text-2xl font-bold text-blue-600">
+                  {value ?? 'N/A'}
+                </p>
+
+                <p className="mt-2 text-xs font-medium uppercase text-gray-500">
+                  {label}
+                </p>
+
+              </div>
+            ))}
+
           </div>
-        </div>
+        </section>
 
         {/* Action Buttons */}
-        <div style={styles.actionButtons}>
-          <button 
-            style={styles.printButton}
+        <div className="flex flex-wrap justify-center gap-4 py-5 print:hidden">
+
+          <button
             onClick={() => window.print()}
+            className="cursor-pointer rounded-lg bg-gray-600 px-6 py-3 font-semibold text-white hover:bg-gray-700"
           >
             🖨️ Print Report
           </button>
-          <button 
-            style={styles.newInterviewButton}
+
+          <button
             onClick={() => navigate('/dashboard')}
+            className="cursor-pointer rounded-lg bg-green-600 px-6 py-3 font-semibold text-white hover:bg-green-700"
           >
             🎤 Start New Interview
           </button>
+
         </div>
-      </div>
+
+      </main>
     </div>
   );
 }
-
-const styles = {
-  container: {
-    minHeight: '100vh',
-    backgroundColor: '#f5f5f5',
-    padding: '20px',
-    paddingBottom: '60px'
-  },
-  loadingContainer: {
-    display: 'flex',
-    flexDirection: 'column',
-    justifyContent: 'center',
-    alignItems: 'center',
-    height: '100vh',
-    backgroundColor: '#f5f5f5'
-  },
-  spinner: {
-    width: '60px',
-    height: '60px',
-    border: '6px solid #e0e0e0',
-    borderTop: '6px solid #2196F3',
-    borderRadius: '50%',
-    animation: 'spin 1s linear infinite',
-    marginBottom: '20px'
-  },
-  loadingText: {
-    color: '#333',
-    marginBottom: '10px'
-  },
-  loadingSubtext: {
-    color: '#666',
-    fontSize: '14px'
-  },
-  errorContainer: {
-    display: 'flex',
-    flexDirection: 'column',
-    justifyContent: 'center',
-    alignItems: 'center',
-    height: '100vh',
-    backgroundColor: '#f5f5f5'
-  },
-  header: {
-    backgroundColor: '#2196F3',
-    color: 'white',
-    padding: '20px 40px',
-    borderRadius: '10px',
-    marginBottom: '30px',
-    display: 'flex',
-    justifyContent: 'space-between',
-    alignItems: 'center'
-  },
-  headerButton: {
-    backgroundColor: 'white',
-    color: '#2196F3',
-    border: 'none',
-    padding: '10px 20px',
-    borderRadius: '5px',
-    cursor: 'pointer',
-    fontSize: '14px',
-    fontWeight: 'bold'
-  },
-  content: {
-    maxWidth: '1200px',
-    margin: '0 auto'
-  },
-  infoCard: {
-    backgroundColor: 'white',
-    padding: '30px',
-    borderRadius: '10px',
-    marginBottom: '20px',
-    boxShadow: '0 2px 8px rgba(0,0,0,0.1)'
-  },
-  scoreCard: {
-    backgroundColor: 'white',
-    padding: '30px',
-    borderRadius: '10px',
-    marginBottom: '20px',
-    boxShadow: '0 2px 8px rgba(0,0,0,0.1)',
-    textAlign: 'center'
-  },
-  card: {
-    backgroundColor: 'white',
-    padding: '30px',
-    borderRadius: '10px',
-    marginBottom: '20px',
-    boxShadow: '0 2px 8px rgba(0,0,0,0.1)'
-  },
-  cardTitle: {
-    fontSize: '20px',
-    fontWeight: 'bold',
-    color: '#333',
-    marginBottom: '20px'
-  },
-  infoGrid: {
-    display: 'grid',
-    gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
-    gap: '15px'
-  },
-  infoItem: {
-    display: 'flex',
-    flexDirection: 'column',
-    gap: '5px'
-  },
-  infoLabel: {
-    fontSize: '12px',
-    color: '#999',
-    textTransform: 'uppercase',
-    fontWeight: '600'
-  },
-  infoValue: {
-    fontSize: '16px',
-    color: '#333',
-    fontWeight: '500'
-  },
-  overallScoreContainer: {
-    display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'center',
-    gap: '20px'
-  },
-  scoreCircle: {
-    position: 'relative',
-    width: '200px',
-    height: '200px'
-  },
-  svg: {
-    transform: 'rotate(-90deg)'
-  },
-  scoreText: {
-    position: 'absolute',
-    top: '50%',
-    left: '50%',
-    transform: 'translate(-50%, -50%)',
-    textAlign: 'center'
-  },
-  scoreNumber: {
-    fontSize: '48px',
-    fontWeight: 'bold',
-    color: '#333'
-  },
-  scoreLabel: {
-    fontSize: '16px',
-    color: '#999'
-  },
-  performanceBadge: {
-    marginTop: '10px'
-  },
-  performanceLevel: {
-    padding: '10px 30px',
-    borderRadius: '25px',
-    color: 'white',
-    fontSize: '18px',
-    fontWeight: 'bold'
-  },
-  scoresGrid: {
-    display: 'grid',
-    gap: '20px'
-  },
-  scoreItem: {
-    marginBottom: '10px'
-  },
-  scoreItemHeader: {
-    display: 'flex',
-    justifyContent: 'space-between',
-    marginBottom: '8px'
-  },
-  scoreItemLabel: {
-    fontSize: '14px',
-    fontWeight: '600',
-    color: '#333'
-  },
-  scoreItemValue: {
-    fontSize: '16px',
-    fontWeight: 'bold'
-  },
-  progressBar: {
-    width: '100%',
-    height: '12px',
-    backgroundColor: '#e0e0e0',
-    borderRadius: '6px',
-    overflow: 'hidden'
-  },
-  progressFill: {
-    height: '100%',
-    borderRadius: '6px',
-    transition: 'width 0.3s ease'
-  },
-  twoColumnGrid: {
-    display: 'grid',
-    gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))',
-    gap: '20px',
-    marginBottom: '20px'
-  },
-  list: {
-    listStyle: 'none',
-    padding: 0,
-    margin: 0
-  },
-  listItem: {
-    padding: '12px 0',
-    borderBottom: '1px solid #f0f0f0',
-    display: 'flex',
-    alignItems: 'start',
-    gap: '10px',
-    fontSize: '14px',
-    lineHeight: '1.6'
-  },
-  checkmark: {
-    color: '#4CAF50',
-    fontWeight: 'bold',
-    fontSize: '18px',
-    flexShrink: 0
-  },
-  bullet: {
-    color: '#FFA726',
-    fontWeight: 'bold',
-    fontSize: '18px',
-    flexShrink: 0
-  },
-  feedback: {
-    fontSize: '15px',
-    lineHeight: '1.8',
-    color: '#555'
-  },
-  recommendationsList: {
-    display: 'flex',
-    flexDirection: 'column',
-    gap: '15px'
-  },
-  recommendationItem: {
-    display: 'flex',
-    gap: '15px',
-    padding: '15px',
-    backgroundColor: '#f8f9fa',
-    borderRadius: '8px',
-    alignItems: 'start'
-  },
-  recommendationNumber: {
-    width: '30px',
-    height: '30px',
-    backgroundColor: '#2196F3',
-    color: 'white',
-    borderRadius: '50%',
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    fontWeight: 'bold',
-    flexShrink: 0
-  },
-  recommendationText: {
-    flex: 1,
-    fontSize: '14px',
-    lineHeight: '1.6',
-    color: '#333'
-  },
-  statsGrid: {
-    display: 'grid',
-    gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))',
-    gap: '20px'
-  },
-  statBox: {
-    textAlign: 'center',
-    padding: '20px',
-    backgroundColor: '#f8f9fa',
-    borderRadius: '8px'
-  },
-  statValue: {
-    fontSize: '28px',
-    fontWeight: 'bold',
-    color: '#2196F3',
-    marginBottom: '8px'
-  },
-  statLabel: {
-    fontSize: '12px',
-    color: '#666',
-    textTransform: 'uppercase'
-  },
-  actionButtons: {
-    display: 'flex',
-    gap: '15px',
-    justifyContent: 'center',
-    marginTop: '30px'
-  },
-  printButton: {
-    backgroundColor: '#666',
-    color: 'white',
-    border: 'none',
-    padding: '15px 30px',
-    borderRadius: '8px',
-    cursor: 'pointer',
-    fontSize: '16px',
-    fontWeight: 'bold'
-  },
-  newInterviewButton: {
-    backgroundColor: '#4CAF50',
-    color: 'white',
-    border: 'none',
-    padding: '15px 30px',
-    borderRadius: '8px',
-    cursor: 'pointer',
-    fontSize: '16px',
-    fontWeight: 'bold'
-  },
-  backButton: {
-    backgroundColor: '#2196F3',
-    color: 'white',
-    border: 'none',
-    padding: '12px 24px',
-    borderRadius: '5px',
-    cursor: 'pointer',
-    fontSize: '16px',
-    fontWeight: 'bold',
-    marginTop: '20px'
-  }
-};
-
-// Add CSS animation for spinner
-const styleSheet = document.createElement("style");
-styleSheet.innerText = `
-  @keyframes spin {
-    0% { transform: rotate(0deg); }
-    100% { transform: rotate(360deg); }
-  }
-  
-  @media print {
-    button {
-      display: none !important;
-    }
-  }
-`;
-document.head.appendChild(styleSheet);
 
 export default Report;

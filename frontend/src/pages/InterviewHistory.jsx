@@ -1,334 +1,278 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import axios from 'axios';
+import { useAuth } from '../context/AuthContext';
+import API from '../utils/api';
 
 function InterviewHistory() {
   const navigate = useNavigate();
-  const [user, setUser] = useState(null);
+  const { user } = useAuth();
+
   const [interviews, setInterviews] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
 
   useEffect(() => {
-    const userData = JSON.parse(localStorage.getItem('user'));
-    if (!userData) {
-      navigate('/');
-      return;
-    }
-    setUser(userData);
-    fetchInterviews(userData.id);
-  }, [navigate]);
+    if (!user?.id) return;
 
-  const fetchInterviews = async (userId) => {
-    try {
-      const response = await axios.get(`http://localhost:5000/api/interviews/user/${userId}`);
-      setInterviews(response.data.interviews);
-      setLoading(false);
-    } catch (error) {
-      console.error('Error fetching interviews:', error);
-      setLoading(false);
-    }
-  };
+    const controller = new AbortController();
 
-  const handleViewReport = (interviewId) => {
-    navigate(`/report/${interviewId}`);
-  };
+    const fetchInterviews = async () => {
+      try {
+        setLoading(true);
+        setError('');
 
-  const handleBackToDashboard = () => {
-    navigate('/dashboard');
-  };
+        const response = await API.get(
+          `/interviews/user/${user.id}`,
+          { signal: controller.signal }
+        );
+
+        setInterviews(response.data.interviews);
+
+      } catch (error) {
+        if (error.code === 'ERR_CANCELED') return;
+
+        console.error('Error fetching interviews:', error);
+
+        setError(
+          error.response?.data?.message ||
+          'Unable to fetch interviews'
+        );
+      } finally {
+        if (!controller.signal.aborted) {
+          setLoading(false);
+        }
+      }
+    };
+
+    fetchInterviews();
+
+    return () => controller.abort();
+
+  }, [user?.id]);
 
   const formatDate = (dateString) => {
-    const date = new Date(dateString);
-    return date.toLocaleDateString('en-US', { 
-      year: 'numeric', 
-      month: 'short', 
+    return new Date(dateString).toLocaleString('en-IN', {
+      year: 'numeric',
+      month: 'short',
       day: 'numeric',
       hour: '2-digit',
       minute: '2-digit'
     });
   };
 
+  const completed = interviews.filter(
+    interview => !interview.isStart
+  ).length;
+
+  const inProgress = interviews.filter(
+    interview => interview.isStart
+  ).length;
+
+  const stats = [
+    { label: 'Total Interviews', value: interviews.length },
+    { label: 'Completed', value: completed },
+    { label: 'In Progress', value: inProgress }
+  ];
+
   if (loading) {
     return (
-      <div style={styles.loadingContainer}>
-        <h2>Loading interviews...</h2>
+      <div className="flex min-h-screen flex-col items-center justify-center bg-gray-100">
+
+        <div className="mb-4 h-12 w-12 animate-spin rounded-full border-4 border-gray-200 border-t-blue-600" />
+
+        <h2 className="text-xl font-semibold text-gray-700">
+          Loading interviews...
+        </h2>
+
       </div>
     );
   }
 
   return (
-    <div style={styles.container}>
-      <div style={styles.header}>
-        <h1>Interview History</h1>
-        <button style={styles.backButton} onClick={handleBackToDashboard}>
+    <div className="min-h-screen bg-gray-100 p-4 md:p-8">
+
+      {/* Header */}
+      <header className="mb-8 flex flex-wrap items-center justify-between gap-4 rounded-xl bg-blue-600 px-6 py-5 text-white">
+
+        <h1 className="text-2xl font-bold">
+          Interview History
+        </h1>
+
+        <button
+          onClick={() => navigate('/dashboard')}
+          className="cursor-pointer rounded-lg bg-white px-4 py-2 font-semibold text-blue-600 hover:bg-blue-50"
+        >
           ← Back to Dashboard
         </button>
-      </div>
 
-      <div style={styles.content}>
-        <div style={styles.statsCard}>
-          <h2>Your Statistics</h2>
-          <div style={styles.statsGrid}>
-            <div style={styles.statItem}>
-              <div style={styles.statNumber}>{interviews.length}</div>
-              <div style={styles.statLabel}>Total Interviews</div>
-            </div>
-            <div style={styles.statItem}>
-              <div style={styles.statNumber}>
-                {interviews.filter(i => !i.isStart).length}
-              </div>
-              <div style={styles.statLabel}>Completed</div>
-            </div>
-            <div style={styles.statItem}>
-              <div style={styles.statNumber}>
-                {interviews.filter(i => i.isStart).length}
-              </div>
-              <div style={styles.statLabel}>In Progress</div>
-            </div>
-          </div>
-        </div>
+      </header>
 
-        <h2 style={styles.sectionTitle}>Your Interviews</h2>
+      <main className="mx-auto max-w-6xl">
 
-        {interviews.length === 0 ? (
-          <div style={styles.emptyState}>
-            <p style={styles.emptyText}>No interviews yet. Start your first interview from the dashboard!</p>
-            <button style={styles.primaryButton} onClick={handleBackToDashboard}>
-              Go to Dashboard
-            </button>
+        {error ? (
+          <div className="rounded-xl border border-red-200 bg-red-50 p-6 text-center text-red-700">
+            {error}
           </div>
         ) : (
-          <div style={styles.interviewList}>
-            {interviews.map((interview) => (
-              <div key={interview._id} style={styles.interviewCard}>
-                <div style={styles.cardHeader}>
-                  <div>
-                    <h3 style={styles.position}>{interview.position}</h3>
-                    <p style={styles.date}>{formatDate(interview.createdAt)}</p>
-                  </div>
-                  <div style={{
-                    ...styles.statusBadge,
-                    backgroundColor: interview.isStart ? '#FFA726' : '#66BB6A'
-                  }}>
-                    {interview.isStart ? 'In Progress' : 'Completed'}
-                  </div>
-                </div>
+          <>
 
-                <div style={styles.cardBody}>
-                  <div style={styles.detailRow}>
-                    <span style={styles.detailLabel}>Experience:</span>
-                    <span style={styles.detailValue}>{interview.experience}</span>
-                  </div>
-                  <div style={styles.detailRow}>
-                    <span style={styles.detailLabel}>Difficulty:</span>
-                    <span style={styles.detailValue}>{interview.difficulty}</span>
-                  </div>
-                  <div style={styles.detailRow}>
-                    <span style={styles.detailLabel}>Messages:</span>
-                    <span style={styles.detailValue}>
-                      {interview.chatTranscript.length} exchanges
-                    </span>
-                  </div>
-                </div>
+            {/* Statistics */}
+            <section className="mb-8 rounded-xl bg-white p-6 shadow-sm">
 
-                <div style={styles.cardFooter}>
-                  {!interview.isStart && interview.chatTranscript.length > 0 && (
-                    <button 
-                      style={styles.reportButton}
-                      onClick={() => handleViewReport(interview._id)}
-                    >
-                      📊 Generate Report
-                    </button>
-                  )}
-                  {interview.isStart && (
-                    <button 
-                      style={styles.continueButton}
-                      onClick={() => navigate(`/interview/${interview._id}`)}
-                    >
-                      Continue Interview
-                    </button>
-                  )}
-                </div>
+              <h2 className="mb-5 text-xl font-bold text-gray-800">
+                Your Statistics
+              </h2>
+
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+
+                {stats.map(stat => (
+                  <div
+                    key={stat.label}
+                    className="rounded-lg bg-slate-50 p-5 text-center"
+                  >
+
+                    <div className="text-4xl font-bold text-blue-600">
+                      {stat.value}
+                    </div>
+
+                    <p className="mt-2 text-sm text-gray-500">
+                      {stat.label}
+                    </p>
+
+                  </div>
+                ))}
+
               </div>
-            ))}
-          </div>
+            </section>
+
+            <h2 className="mb-5 text-xl font-bold text-gray-800">
+              Your Interviews
+            </h2>
+
+            {interviews.length === 0 ? (
+
+              <div className="rounded-xl bg-white p-12 text-center shadow-sm">
+
+                <p className="mb-5 text-gray-600">
+                  No interviews yet. Start your first interview
+                  from the dashboard!
+                </p>
+
+                <button
+                  onClick={() => navigate('/dashboard')}
+                  className="cursor-pointer rounded-lg bg-blue-600 px-6 py-3 font-semibold text-white hover:bg-blue-700"
+                >
+                  Go to Dashboard
+                </button>
+
+              </div>
+
+            ) : (
+
+              <div className="grid gap-5 md:grid-cols-2">
+
+                {interviews.map(interview => (
+                  <article
+                    key={interview._id}
+                    className="rounded-xl bg-white p-6 shadow-sm transition hover:shadow-md"
+                  >
+
+                    {/* Card Header */}
+                    <div className="mb-4 flex items-start justify-between gap-3 border-b border-gray-100 pb-4">
+
+                      <div>
+                        <h3 className="text-xl font-bold text-gray-800">
+                          {interview.position}
+                        </h3>
+
+                        <p className="mt-1 text-sm text-gray-500">
+                          {formatDate(interview.createdAt)}
+                        </p>
+                      </div>
+
+                      <span
+                        className={`shrink-0 rounded-full px-3 py-1 text-xs font-semibold ${
+                          interview.isStart
+                            ? 'bg-amber-100 text-amber-700'
+                            : 'bg-green-100 text-green-700'
+                        }`}
+                      >
+                        {interview.isStart
+                          ? 'In Progress'
+                          : 'Completed'}
+                      </span>
+
+                    </div>
+
+                    {/* Interview Details */}
+                    <div className="divide-y divide-gray-100 text-sm">
+
+                      {[
+                        ['Experience', interview.experience],
+                        ['Difficulty', interview.difficulty],
+                        ['Messages', interview.chatTranscript?.length || 0]
+                      ].map(([label, value]) => (
+                        <div
+                          key={label}
+                          className="flex justify-between gap-3 py-3"
+                        >
+                          <span className="font-medium text-gray-500">
+                            {label}
+                          </span>
+
+                          <span className="text-gray-800">
+                            {value}
+                          </span>
+                        </div>
+                      ))}
+
+                    </div>
+
+                    {/* Action Buttons */}
+                    <div className="mt-5">
+
+                      {!interview.isStart &&
+                        interview.chatTranscript?.length > 0 && (
+
+                          <button
+                            onClick={() =>
+                              navigate(`/report/${interview._id}`)
+                            }
+                            className="w-full cursor-pointer rounded-lg bg-green-600 py-3 font-semibold text-white hover:bg-green-700"
+                          >
+                            📊 Generate Report
+                          </button>
+
+                        )}
+
+                      {interview.isStart && (
+
+                        <button
+                          onClick={() =>
+                            navigate(`/interview/${interview._id}`)
+                          }
+                          className="w-full cursor-pointer rounded-lg bg-amber-500 py-3 font-semibold text-white hover:bg-amber-600"
+                        >
+                          Continue Interview
+                        </button>
+
+                      )}
+
+                    </div>
+
+                  </article>
+                ))}
+
+              </div>
+
+            )}
+
+          </>
         )}
-      </div>
+
+      </main>
     </div>
   );
 }
-
-const styles = {
-  container: {
-    minHeight: '100vh',
-    backgroundColor: '#f5f5f5',
-    padding: '20px'
-  },
-  loadingContainer: {
-    display: 'flex',
-    justifyContent: 'center',
-    alignItems: 'center',
-    height: '100vh'
-  },
-  header: {
-    backgroundColor: '#2196F3',
-    color: 'white',
-    padding: '20px 40px',
-    borderRadius: '10px',
-    marginBottom: '30px',
-    display: 'flex',
-    justifyContent: 'space-between',
-    alignItems: 'center'
-  },
-  backButton: {
-    backgroundColor: 'white',
-    color: '#2196F3',
-    border: 'none',
-    padding: '10px 20px',
-    borderRadius: '5px',
-    cursor: 'pointer',
-    fontSize: '14px',
-    fontWeight: 'bold'
-  },
-  content: {
-    maxWidth: '1200px',
-    margin: '0 auto'
-  },
-  statsCard: {
-    backgroundColor: 'white',
-    padding: '30px',
-    borderRadius: '10px',
-    marginBottom: '30px',
-    boxShadow: '0 2px 8px rgba(0,0,0,0.1)'
-  },
-  statsGrid: {
-    display: 'grid',
-    gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))',
-    gap: '20px',
-    marginTop: '20px'
-  },
-  statItem: {
-    textAlign: 'center',
-    padding: '20px',
-    backgroundColor: '#f8f9fa',
-    borderRadius: '8px'
-  },
-  statNumber: {
-    fontSize: '36px',
-    fontWeight: 'bold',
-    color: '#2196F3',
-    marginBottom: '8px'
-  },
-  statLabel: {
-    fontSize: '14px',
-    color: '#666'
-  },
-  sectionTitle: {
-    marginBottom: '20px',
-    color: '#333'
-  },
-  emptyState: {
-    textAlign: 'center',
-    padding: '60px 20px',
-    backgroundColor: 'white',
-    borderRadius: '10px',
-    boxShadow: '0 2px 8px rgba(0,0,0,0.1)'
-  },
-  emptyText: {
-    fontSize: '18px',
-    color: '#666',
-    marginBottom: '20px'
-  },
-  primaryButton: {
-    backgroundColor: '#2196F3',
-    color: 'white',
-    border: 'none',
-    padding: '12px 30px',
-    borderRadius: '5px',
-    cursor: 'pointer',
-    fontSize: '16px',
-    fontWeight: 'bold'
-  },
-  interviewList: {
-    display: 'grid',
-    gap: '20px'
-  },
-  interviewCard: {
-    backgroundColor: 'white',
-    borderRadius: '10px',
-    padding: '25px',
-    boxShadow: '0 2px 8px rgba(0,0,0,0.1)',
-    transition: 'transform 0.2s',
-    cursor: 'default'
-  },
-  cardHeader: {
-    display: 'flex',
-    justifyContent: 'space-between',
-    alignItems: 'start',
-    marginBottom: '20px',
-    paddingBottom: '15px',
-    borderBottom: '1px solid #eee'
-  },
-  position: {
-    fontSize: '20px',
-    fontWeight: 'bold',
-    color: '#333',
-    marginBottom: '5px'
-  },
-  date: {
-    fontSize: '14px',
-    color: '#999'
-  },
-  statusBadge: {
-    padding: '6px 12px',
-    borderRadius: '20px',
-    fontSize: '12px',
-    fontWeight: 'bold',
-    color: 'white'
-  },
-  cardBody: {
-    marginBottom: '20px'
-  },
-  detailRow: {
-    display: 'flex',
-    justifyContent: 'space-between',
-    padding: '8px 0',
-    borderBottom: '1px solid #f5f5f5'
-  },
-  detailLabel: {
-    fontWeight: '500',
-    color: '#666'
-  },
-  detailValue: {
-    color: '#333'
-  },
-  cardFooter: {
-    display: 'flex',
-    gap: '10px',
-    paddingTop: '15px'
-  },
-  reportButton: {
-    flex: 1,
-    backgroundColor: '#4CAF50',
-    color: 'white',
-    border: 'none',
-    padding: '12px 20px',
-    borderRadius: '5px',
-    cursor: 'pointer',
-    fontSize: '14px',
-    fontWeight: 'bold'
-  },
-  continueButton: {
-    flex: 1,
-    backgroundColor: '#FFA726',
-    color: 'white',
-    border: 'none',
-    padding: '12px 20px',
-    borderRadius: '5px',
-    cursor: 'pointer',
-    fontSize: '14px',
-    fontWeight: 'bold'
-  }
-};
 
 export default InterviewHistory;

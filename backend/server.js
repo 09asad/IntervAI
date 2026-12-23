@@ -16,9 +16,10 @@ const interviewRoutes = require('./routes/interview.routes');
 
 // Middleware
 const errorHandler = require('./middlewares/error.middleware');
-const authenticateSocket = require('./middlewares/socketAuth.middleware');
+
 
 // Socket
+const authenticateSocket = require('./middlewares/socketAuth.middleware');
 const interviewSocket = require('./sockets/interview.socket');
 
 const app = express();
@@ -40,13 +41,16 @@ app.use(cookieParser());
 // Socket.IO configuration
 const io = new Server(server, {
   cors: {
-    origin: CLIENT_URL,
+    origin: 'http://localhost:5173',
     methods: ['GET', 'POST'],
     credentials: true
   }
 });
 
-// Initialize Socket.IO
+// Register authentication middleware
+io.use(authenticateSocket);
+
+// Register interview event handlers
 interviewSocket(io);
 
 // API Routes
