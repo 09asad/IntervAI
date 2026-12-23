@@ -1,9 +1,12 @@
 import { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
-import axios from 'axios';
+import API from '../utils/api';
 
 function Signup() {
   const navigate = useNavigate();
+
+  const [loading, setLoading] = useState(false);
+
   const [formData, setFormData] = useState({
     firstName: '',
     lastName: '',
@@ -12,123 +15,120 @@ function Signup() {
   });
 
   const handleChange = (e) => {
-    setFormData({ ...formData, [e.target.name]: e.target.value });
+    setFormData(prev => ({
+      ...prev,
+      [e.target.name]: e.target.value
+    }));
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+
     try {
-      const response = await axios.post('http://localhost:5000/api/signup', formData);
+      setLoading(true);
+
+      const response = await API.post('/signup', formData);
+
       alert(response.data.message);
-      navigate('/');
+
+      navigate('/', { replace: true });
+
     } catch (error) {
-      alert(error.response?.data?.message || 'Error signing up');
+      alert(
+        error.response?.data?.message ||
+        'Error signing up'
+      );
+    } finally {
+      setLoading(false);
     }
   };
 
+  const inputClass =
+    'w-full rounded-lg border border-gray-300 px-4 py-3 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100';
+
   return (
-    <div style={styles.container}>
-      <div style={styles.card}>
-        <h1 style={styles.title}>AI Interview Practice</h1>
-        <h2 style={styles.subtitle}>Sign Up</h2>
-        <form onSubmit={handleSubmit}>
+    <div className="flex min-h-screen items-center justify-center bg-gray-100 p-4">
+
+      <div className="w-full max-w-md rounded-xl bg-white p-8 shadow-lg">
+
+        <h1 className="mb-2 text-center text-3xl font-bold text-blue-600">
+          AI Interview Practice
+        </h1>
+
+        <h2 className="mb-8 text-center text-xl font-semibold text-gray-700">
+          Sign Up
+        </h2>
+
+        <form
+          onSubmit={handleSubmit}
+          className="space-y-4"
+        >
+
           <input
             type="text"
             name="firstName"
             placeholder="First Name"
-            style={styles.input}
             value={formData.firstName}
             onChange={handleChange}
+            className={inputClass}
             required
           />
+
           <input
             type="text"
             name="lastName"
             placeholder="Last Name"
-            style={styles.input}
             value={formData.lastName}
             onChange={handleChange}
+            className={inputClass}
             required
           />
+
           <input
             type="email"
             name="email"
             placeholder="Email"
-            style={styles.input}
             value={formData.email}
             onChange={handleChange}
+            className={inputClass}
             required
           />
+
           <input
             type="password"
             name="password"
             placeholder="Password"
-            style={styles.input}
             value={formData.password}
             onChange={handleChange}
+            className={inputClass}
+            minLength={8}
             required
           />
-          <button type="submit" style={styles.button}>Sign Up</button>
+
+          <button
+            type="submit"
+            disabled={loading}
+            className="w-full cursor-pointer rounded-lg bg-green-600 py-3 font-semibold text-white transition hover:bg-green-700 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {loading ? 'Creating Account...' : 'Sign Up'}
+          </button>
+
         </form>
-        <p style={styles.link}>
-          Already have an account? <Link to="/">Login</Link>
+
+        <p className="mt-6 text-center text-sm text-gray-600">
+          Already have an account?{' '}
+
+          <Link
+            to="/"
+            className="font-semibold text-blue-600 hover:underline"
+          >
+            Login
+          </Link>
         </p>
+
       </div>
     </div>
   );
 }
-
-const styles = {
-  container: {
-    display: 'flex',
-    justifyContent: 'center',
-    alignItems: 'center',
-    height: '100vh',
-    backgroundColor: '#f0f0f0'
-  },
-  card: {
-    backgroundColor: 'white',
-    padding: '40px',
-    borderRadius: '10px',
-    boxShadow: '0 4px 6px rgba(0,0,0,0.1)',
-    width: '400px'
-  },
-  title: {
-    textAlign: 'center',
-    marginBottom: '10px',
-    color: '#2196F3',
-    fontSize: '28px'
-  },
-  subtitle: {
-    textAlign: 'center',
-    marginBottom: '30px',
-    color: '#333',
-    fontSize: '22px'
-  },
-  input: {
-    width: '100%',
-    padding: '12px',
-    marginBottom: '15px',
-    border: '1px solid #ddd',
-    borderRadius: '5px',
-    fontSize: '16px',
-    boxSizing: 'border-box'
-  },
-  button: {
-    width: '100%',
-    padding: '12px',
-    backgroundColor: '#4CAF50',
-    color: 'white',
-    border: 'none',
-    borderRadius: '5px',
-    fontSize: '16px',
-    cursor: 'pointer',
-    marginTop: '10px'
-  },
-  link: {
-    textAlign: 'center',
-    marginTop: '20px'
-  }
-};
 
 export default Signup;

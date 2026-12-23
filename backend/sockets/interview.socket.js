@@ -4,18 +4,32 @@ const { generateAIResponse } = require('../services/gemini.service');
 const interviewSocket = (io) => {
 
   io.on('connection', (socket) => {
-    console.log('👤 User connected:', socket.id);
+    console.log('User connected:', socket.user._id);
 
-    // Join interview room
+    // Reject events when the JWT has expired
+    socket.use((packet, next) => {
+      if (Date.now() >= socket.tokenExpiresAt) {
+        socket.disconnect(true);
+        return next(new Error('Token expired'));
+      }
+
+      next();
+    });
+
+    // Join interview
     socket.on('join-interview', async (data) => {
       try {
         const { interviewId } = data;
 
-        const interview = await Interview.findById(interviewId);
+        const interview = await Interview.findOne({
+          _id: interviewId,
+          userId: socket.user._id,
+          isStart: true
+        });
 
         if (!interview) {
           return socket.emit('error', {
-            message: 'Interview not found'
+            message: 'Active interview not found'
           });
         }
 
@@ -41,14 +55,29 @@ const interviewSocket = (io) => {
       }
     });
 
-    // Handle user's voice/text message
+    // Handle user message
     socket.on('user-message', async (data) => {
       try {
         const { interviewId, message } = data;
 
-        // Save user's message
-        const interview = await Interview.findByIdAndUpdate(
-          interviewId,
+        if (typeof message !== 'string' || !message.trim()) {
+          return socket.emit('error', {
+            message: 'Message is required'
+          });
+        }
+
+        if (!socket.rooms.has(interviewId)) {
+          return socket.emit('error', {
+            message: 'Join the interview first'
+          });
+        }
+
+        const interview = await Interview.findOneAndUpdate(
+          {
+            _id: interviewId,
+            userId: socket.user._id,
+            isStart: true
+          },
           {
             $push: {
               chatTranscript: {
@@ -63,11 +92,10 @@ const interviewSocket = (io) => {
 
         if (!interview) {
           return socket.emit('error', {
-            message: 'Interview not found'
+            message: 'Active interview not found'
           });
         }
 
-        // Prepare AI prompt
         const prompt = `
           You are an AI interviewer conducting a
           ${interview.difficulty} level interview for a
@@ -82,21 +110,32 @@ const interviewSocket = (io) => {
           Keep responses concise and conversational.
         `;
 
-        // Generate AI response
         const aiResponse = await generateAIResponse(prompt);
 
-        // Save AI response
-        await Interview.findByIdAndUpdate(interviewId, {
-          $push: {
-            chatTranscript: {
-              role: 'ai',
-              message: aiResponse,
-              timestamp: new Date()
+        const updatedInterview = await Interview.findOneAndUpdate(
+          {
+            _id: interviewId,
+            userId: socket.user._id,
+            isStart: true
+          },
+          {
+            $push: {
+              chatTranscript: {
+                role: 'ai',
+                message: aiResponse,
+                timestamp: new Date()
+              }
             }
-          }
-        });
+          },
+          { new: true }
+        );
 
-        // Send response to frontend
+        if (!updatedInterview) {
+          return socket.emit('error', {
+            message: 'Interview has ended'
+          });
+        }
+
         socket.emit('ai-response', {
           message: aiResponse
         });
@@ -110,9 +149,8 @@ const interviewSocket = (io) => {
       }
     });
 
-    // Disconnect
     socket.on('disconnect', () => {
-      console.log('👤 User disconnected:', socket.id);
+      console.log('User disconnected:', socket.user._id);
     });
 
   });

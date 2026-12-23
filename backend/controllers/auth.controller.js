@@ -119,4 +119,34 @@ const login = async (req, res) => {
   }
 };
 
-module.exports = { signup, login };
+// Get authenticated user
+const getMe = async (req, res) => {
+  res.status(200).json({
+    user: {
+      id: req.user._id,
+      firstName: req.user.firstName,
+      lastName: req.user.lastName,
+      email: req.user.email
+    }
+  });
+};
+
+// Logout
+const logout = (req, res) => {
+  res.clearCookie('token', {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === 'production',
+    sameSite: 'lax'
+  });
+
+  res.status(200).json({
+    message: 'Logout successful'
+  });
+};
+
+module.exports = {
+  signup,
+  login,
+  getMe,
+  logout
+};

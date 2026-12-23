@@ -16,6 +16,7 @@ const interviewRoutes = require('./routes/interview.routes');
 
 // Middleware
 const errorHandler = require('./middlewares/error.middleware');
+const authenticateSocket = require('./middlewares/socketAuth.middleware');
 
 // Socket
 const interviewSocket = require('./sockets/interview.socket');

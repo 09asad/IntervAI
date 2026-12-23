@@ -7,7 +7,12 @@ const {
   generateInterviewReport
 } = require('../controllers/interview.controller');
 
+const authenticateUser = require('../middlewares/auth.middleware');
+
 const router = express.Router();
+
+// Protect all interview routes
+router.use(authenticateUser);
 
 router.post('/interview/start', startInterview);
 

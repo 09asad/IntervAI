@@ -2,12 +2,12 @@ const Interview = require('../models/Interview');
 const { generateReport } = require('../services/report.service');
 
 // Start Interview
-const startInterview = async (req, res) => {
+const startInterview = async (req, res, next) => {
   try {
-    const { userId, position, experience, difficulty } = req.body;
+    const { position, experience, difficulty } = req.body;
 
     const interview = new Interview({
-      userId,
+      userId: req.user._id,
       position,
       experience,
       difficulty,
@@ -23,18 +23,18 @@ const startInterview = async (req, res) => {
     });
 
   } catch (error) {
-    res.status(500).json({
-      message: 'Server error',
-      error: error.message
-    });
+    next(error);
   }
 };
 
 // Stop Interview
-const stopInterview = async (req, res) => {
+const stopInterview = async (req, res, next) => {
   try {
-    const interview = await Interview.findByIdAndUpdate(
-      req.params.interviewId,
+    const interview = await Interview.findOneAndUpdate(
+      {
+        _id: req.params.interviewId,
+        userId: req.user._id
+      },
       { isStart: false },
       { new: true }
     );
@@ -51,18 +51,21 @@ const stopInterview = async (req, res) => {
     });
 
   } catch (error) {
-    res.status(500).json({
-      message: 'Server error',
-      error: error.message
-    });
+    next(error);
   }
 };
 
 // Get User Interviews
-const getUserInterviews = async (req, res) => {
+const getUserInterviews = async (req, res, next) => {
   try {
+    if (req.params.userId !== req.user._id.toString()) {
+      return res.status(403).json({
+        message: 'Access denied'
+      });
+    }
+
     const interviews = await Interview.find({
-      userId: req.params.userId
+      userId: req.user._id
     }).sort({ createdAt: -1 });
 
     res.json({
@@ -72,18 +75,17 @@ const getUserInterviews = async (req, res) => {
     });
 
   } catch (error) {
-    res.status(500).json({
-      message: 'Server error',
-      error: error.message
-    });
+    next(error);
   }
 };
 
-const generateInterviewReport = async (req, res) => {
+// Generate Interview Report
+const generateInterviewReport = async (req, res, next) => {
   try {
-    const interview = await Interview.findById(
-      req.params.interviewId
-    );
+    const interview = await Interview.findOne({
+      _id: req.params.interviewId,
+      userId: req.user._id
+    });
 
     if (!interview) {
       return res.status(404).json({
@@ -99,11 +101,7 @@ const generateInterviewReport = async (req, res) => {
     });
 
   } catch (error) {
-    console.error('Report generation error:', error);
-
-    res.status(500).json({
-      message: 'Error generating report'
-    });
+    next(error);
   }
 };
 
