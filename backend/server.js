@@ -22,6 +22,9 @@ const errorHandler = require('./middlewares/error.middleware');
 const authenticateSocket = require('./middlewares/socketAuth.middleware');
 const interviewSocket = require('./sockets/interview.socket');
 
+// Resume
+const resumeRoutes = require('./routes/resume.routes');
+
 const app = express();
 const server = http.createServer(app);
 
@@ -57,6 +60,8 @@ interviewSocket(io);
 app.use('/api', authRoutes);
 app.use('/api', userRoutes);
 app.use('/api', interviewRoutes);
+app.use('/api', resumeRoutes);
+
 
 // Health check
 app.get('/health', (req, res) => {
