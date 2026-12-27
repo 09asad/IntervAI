@@ -1,25 +1,98 @@
+const mongoose = require('mongoose');
 const Interview = require('../models/Interview');
+const Resume = require('../models/Resume');
 const { generateReport } = require('../services/report.service');
 
 // Start Interview
 const startInterview = async (req, res, next) => {
   try {
-    const { position, experience, difficulty } = req.body;
-
-    const interview = new Interview({
-      userId: req.user._id,
+    const {
       position,
       experience,
       difficulty,
+      interviewMode = 'general',
+      resumeId
+    } = req.body;
+
+    // Validate interview details
+    if (
+      typeof position !== 'string' ||
+      !position.trim() ||
+      !experience ||
+      !difficulty
+    ) {
+      return res.status(400).json({
+        message: 'Please fill in all interview details'
+      });
+    }
+
+    // Validate experience
+    if (!['Fresher', '1-2 years', '3-5 years', '5+ years'].includes(experience)) {
+      return res.status(400).json({
+        message: 'Invalid experience level'
+      });
+    }
+
+    // Validate difficulty
+    if (!['Easy', 'Medium', 'Hard'].includes(difficulty)) {
+      return res.status(400).json({
+        message: 'Invalid difficulty level'
+      });
+    }
+
+    // Validate interview mode
+    if (!['general', 'resume'].includes(interviewMode)) {
+      return res.status(400).json({
+        message: 'Invalid interview mode'
+      });
+    }
+
+    let verifiedResumeId = null;
+
+    // Resume-based interview validation
+    if (interviewMode === 'resume') {
+
+      if (
+        typeof resumeId !== 'string' ||
+        !mongoose.isValidObjectId(resumeId)
+      ) {
+        return res.status(400).json({
+          message: 'A valid resume ID is required'
+        });
+      }
+
+      // Verify resume ownership
+      const resume = await Resume.findOne({
+        _id: resumeId,
+        userId: req.user._id
+      }).select('_id');
+
+      if (!resume) {
+        return res.status(404).json({
+          message: 'Resume not found'
+        });
+      }
+
+      verifiedResumeId = resume._id;
+    }
+
+    // Create interview
+    const interview = await Interview.create({
+      userId: req.user._id,
+      position: position.trim(),
+      experience,
+      difficulty,
+      interviewMode,
+      resumeId: verifiedResumeId,
       isStart: true,
       chatTranscript: []
     });
 
-    await interview.save();
-
-    res.status(201).json({
+    return res.status(201).json({
       message: 'Interview started',
-      interviewId: interview._id
+      interviewId: interview._id,
+      interviewMode: interview.interviewMode,
+      resumeId: interview.resumeId
     });
 
   } catch (error) {

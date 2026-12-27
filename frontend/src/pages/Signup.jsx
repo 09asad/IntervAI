@@ -52,7 +52,7 @@ function Signup() {
       <div className="w-full max-w-md rounded-xl bg-white p-8 shadow-lg">
 
         <h1 className="mb-2 text-center text-3xl font-bold text-blue-600">
-          AI Interview Practice
+          IntervAI
         </h1>
 
         <h2 className="mb-8 text-center text-xl font-semibold text-gray-700">
