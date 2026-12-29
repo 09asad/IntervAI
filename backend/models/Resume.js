@@ -21,7 +21,17 @@ const resumeSchema = new mongoose.Schema({
     fileSize: {
         type: Number,
         required: true
-    }
+    },
+    processingStatus: {
+        type: String,
+        enum: ['pending', 'processing', 'completed', 'failed'],
+        default: 'pending'
+    },
+
+    totalChunks: {
+        type: Number,
+        default: 0
+    },
 
 }, {
     timestamps: true
