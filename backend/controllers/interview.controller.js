@@ -65,11 +65,17 @@ const startInterview = async (req, res, next) => {
       const resume = await Resume.findOne({
         _id: resumeId,
         userId: req.user._id
-      }).select('_id');
+      }).select('_id processingStatus');
 
       if (!resume) {
         return res.status(404).json({
           message: 'Resume not found'
+        });
+      }
+
+      if (resume.processingStatus !== 'completed') {
+        return res.status(409).json({
+          message: 'Resume processing is incomplete. Please upload a processed resume.'
         });
       }
 

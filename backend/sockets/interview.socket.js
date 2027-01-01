@@ -1,13 +1,27 @@
+
+const mongoose = require('mongoose');
+
 const Interview = require('../models/Interview');
-const { generateAIResponse } = require('../services/gemini.service');
+
+const {
+  generateAIResponse
+} = require('../services/gemini.service');
+
+const {
+  buildInterviewPrompt
+} = require('../services/rag.service');
 
 const interviewSocket = (io) => {
 
   io.on('connection', (socket) => {
+
     console.log('User connected:', socket.user._id);
 
-    // Reject events when the JWT has expired
+    let isGenerating = false;
+
+    // Reject events when JWT has expired
     socket.use((packet, next) => {
+
       if (Date.now() >= socket.tokenExpiresAt) {
         socket.disconnect(true);
         return next(new Error('Token expired'));
@@ -18,8 +32,16 @@ const interviewSocket = (io) => {
 
     // Join interview
     socket.on('join-interview', async (data) => {
+
       try {
-        const { interviewId } = data;
+
+        const { interviewId } = data || {};
+
+        if (!mongoose.isValidObjectId(interviewId)) {
+          return socket.emit('error', {
+            message: 'Invalid interview ID'
+          });
+        }
 
         const interview = await Interview.findOne({
           _id: interviewId,
@@ -33,21 +55,79 @@ const interviewSocket = (io) => {
           });
         }
 
-        socket.join(interviewId);
+        await socket.join(interviewId);
 
-        console.log(`User joined interview: ${interviewId}`);
+        console.log(
+          `User joined interview: ${interviewId}`
+        );
 
-        const greeting = `Hello! I'm your AI interviewer.
-        You're interviewing for the ${interview.position}
-        position. Let me introduce myself and we'll begin
-        with some questions. Are you ready?`;
+        console.log(
+          `Interview mode: ${interview.interviewMode}`
+        );
+
+        // Resume an existing conversation
+        if (interview.chatTranscript.length > 0) {
+
+          const lastMessage =
+            interview.chatTranscript[
+              interview.chatTranscript.length - 1
+            ];
+
+          socket.emit('ai-response', {
+            message: lastMessage.role === 'ai'
+              ? lastMessage.message
+              : 'Welcome back! Let us continue the interview.'
+          });
+
+          return;
+        }
+
+        const greeting =
+          interview.interviewMode === 'resume'
+            ? `Hello! I'm your AI interviewer.
+               You're interviewing for the
+               ${interview.position} position.
+               I'll ask questions based on your
+               resume and technical experience.
+               Are you ready?`
+            : `Hello! I'm your AI interviewer.
+               You're interviewing for the
+               ${interview.position} position.
+               Are you ready to begin?`;
+
+        // Save greeting in conversation history
+        const greetedInterview = await Interview.findOneAndUpdate(
+          {
+            _id: interviewId,
+            userId: socket.user._id,
+            isStart: true,
+            chatTranscript: { $size: 0 }
+          },
+          {
+            $push: {
+              chatTranscript: {
+                role: 'ai',
+                message: greeting,
+                timestamp: new Date()
+              }
+            }
+          },
+          { new: true }
+        );
+
+        if (!greetedInterview) {
+          return socket.emit('error', {
+            message: 'Interview state changed. Please rejoin.'
+          });
+        }
 
         socket.emit('ai-response', {
           message: greeting
         });
 
       } catch (error) {
-        console.error('Join interview error:', error);
+
+        console.error('Join interview error:', error.message);
 
         socket.emit('error', {
           message: 'Unable to join interview'
@@ -55,23 +135,49 @@ const interviewSocket = (io) => {
       }
     });
 
-    // Handle user message
+    // Handle candidate response
     socket.on('user-message', async (data) => {
+
+      const { interviewId, message } = data || {};
+
+      if (!mongoose.isValidObjectId(interviewId)) {
+        return socket.emit('error', {
+          message: 'Invalid interview ID'
+        });
+      }
+
+      if (
+        typeof message !== 'string' ||
+        !message.trim()
+      ) {
+        return socket.emit('error', {
+          message: 'Message is required'
+        });
+      }
+
+      if (message.length > 5000) {
+        return socket.emit('error', {
+          message: 'Message is too long'
+        });
+      }
+
+      if (!socket.rooms.has(interviewId)) {
+        return socket.emit('error', {
+          message: 'Join the interview first'
+        });
+      }
+
+      if (isGenerating) {
+        return socket.emit('error', {
+          message: 'Please wait for the current AI response'
+        });
+      }
+
+      isGenerating = true;
+
       try {
-        const { interviewId, message } = data;
 
-        if (typeof message !== 'string' || !message.trim()) {
-          return socket.emit('error', {
-            message: 'Message is required'
-          });
-        }
-
-        if (!socket.rooms.has(interviewId)) {
-          return socket.emit('error', {
-            message: 'Join the interview first'
-          });
-        }
-
+        // Save candidate response
         const interview = await Interview.findOneAndUpdate(
           {
             _id: interviewId,
@@ -82,7 +188,7 @@ const interviewSocket = (io) => {
             $push: {
               chatTranscript: {
                 role: 'user',
-                message,
+                message: message.trim(),
                 timestamp: new Date()
               }
             }
@@ -96,22 +202,22 @@ const interviewSocket = (io) => {
           });
         }
 
-        const prompt = `
-          You are an AI interviewer conducting a
-          ${interview.difficulty} level interview for a
-          ${interview.position} position for someone with
-          ${interview.experience} experience.
+        // Build general or RAG-augmented prompt
+        const prompt = await buildInterviewPrompt(
+          interview,
+          message.trim()
+        );
 
-          User said: "${message}"
-
-          Respond professionally as an interviewer.
-          Ask relevant technical or behavioral questions
-          based on the position.
-          Keep responses concise and conversational.
-        `;
-
+        // Generate AI response
         const aiResponse = await generateAIResponse(prompt);
 
+        // Recheck authentication after external API calls
+        if (Date.now() >= socket.tokenExpiresAt) {
+          socket.disconnect(true);
+          return;
+        }
+
+        // Save AI response
         const updatedInterview = await Interview.findOneAndUpdate(
           {
             _id: interviewId,
@@ -141,16 +247,25 @@ const interviewSocket = (io) => {
         });
 
       } catch (error) {
-        console.error('Interview error:', error);
+
+        console.error('Interview error:', error.message);
 
         socket.emit('error', {
-          message: 'Something went wrong'
+          message: 'Unable to generate interview response. Please try again.'
         });
+
+      } finally {
+
+        isGenerating = false;
       }
     });
 
     socket.on('disconnect', () => {
-      console.log('User disconnected:', socket.user._id);
+
+      console.log(
+        'User disconnected:',
+        socket.user._id
+      );
     });
 
   });
